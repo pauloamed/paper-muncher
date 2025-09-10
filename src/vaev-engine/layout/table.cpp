@@ -432,7 +432,7 @@ struct TableFormatingContext : FormatingContext {
     // MARK: Fixed Table Layout ------------------------------------------------------------------------
     // https://www.w3.org/TR/CSS22/tables.html#fixed-table-layout
 
-    void computeFixedColWidths(Tree& tree, Box& box, Au availableXSpace) {
+    void computeFixedColWidths(Tree& tree, Box& box, Au containingBlockX) {
         // NOTE: Percentages for 'width' and 'height' on the table (box)
         //       are calculated relative to the containing block of the
         //       table wrapper box, not the table wrapper box itself.
@@ -441,14 +441,16 @@ struct TableFormatingContext : FormatingContext {
         // NOTE: The table does not automatically expand to fill its containing block.
         //       (https://www.w3.org/TR/CSS22/tables.html#width-layout)
 
-        if (not(box.style->sizing->width.is<Keywords::Auto>() or box.style->sizing->width.is<CalcValue<PercentOr<Length>>>()))
-            logWarn("width can't be anything other than 'auto' or a length in a table context");
-
         tableUsedWidth =
-            not box.style->sizing->width.is<CalcValue<PercentOr<Length>>>()
-                ? 0_au // AUTO case
-                : resolve(tree, box, box.style->sizing->width.unwrap<CalcValue<PercentOr<Length>>>(), availableXSpace) -
-                      boxBorder.horizontal(); // NOTE: maybe remove this after borderbox param is clearer
+            resolve(
+                tree, box,
+                box.style->sizing->width.unwrap<CalcValue<PercentOr<Length>>>(
+                    "table fixed width layout should only be used when table width is definite"
+                ),
+                containingBlockX
+            );
+
+        tableUsedWidth -= boxBorder.horizontal(); // NOTE: maybe remove this after borderbox param is clearer
 
         auto [columnBorders, sumBorders] = getColumnBorders();
 
@@ -908,7 +910,7 @@ struct TableFormatingContext : FormatingContext {
         //      However, Chrome does not implement this exception, and we are not implementing it either.
         bool shouldRunAutoAlgorithm =
             box.style->table->tableLayout == TableLayout::AUTO or
-            box.style->sizing->width.is<Keywords::Auto>();
+            not box.style->sizing->width.is<CalcValue<PercentOr<Length>>>();
 
         if (shouldRunAutoAlgorithm)
             computeAutoColWidths(tree, box, input.capmin, input.containingBlockX);
