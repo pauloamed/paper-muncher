@@ -132,7 +132,7 @@ Math::Radii<Au> computeRadii(Tree& tree, Box& box, Vec2Au size) {
     return res;
 }
 
-Vec2Au computeIntrinsicSize(Tree& tree, Box& box, IntrinsicSize intrinsic, Vec2Au containingBlock) {
+Vec2Au computeIntrinsicSize(Tree& tree, Box& box, IntrinsicSize intrinsic, Vec2Au containingBlock, Opt<Au> capmin) {
     if (intrinsic == IntrinsicSize::AUTO) {
         panic("bad argument");
     }
@@ -146,6 +146,7 @@ Vec2Au computeIntrinsicSize(Tree& tree, Box& box, IntrinsicSize intrinsic, Vec2A
         {
             .intrinsic = intrinsic,
             .knownSize = {NONE, NONE},
+            .capmin = capmin,
         },
         0, NONE
     );
@@ -153,17 +154,17 @@ Vec2Au computeIntrinsicSize(Tree& tree, Box& box, IntrinsicSize intrinsic, Vec2A
     return output.size + padding.all() + borders.all();
 }
 
-Opt<Au> computeSpecifiedSize(Tree& tree, Box& box, Size size, Vec2Au containingBlock, bool isWidth) {
+Opt<Au> computeSpecifiedSize(Tree& tree, Box& box, Size size, Vec2Au containingBlock, bool isWidth, Opt<Au> capmin) {
     if (size.is<Keywords::MinContent>()) {
-        auto intrinsicSize = computeIntrinsicSize(tree, box, IntrinsicSize::MIN_CONTENT, containingBlock);
+        auto intrinsicSize = computeIntrinsicSize(tree, box, IntrinsicSize::MIN_CONTENT, containingBlock, capmin);
         return isWidth ? Opt<Au>{intrinsicSize.x} : Opt<Au>{NONE};
     } else if (size.is<Keywords::MaxContent>()) {
-        auto intrinsicSize = computeIntrinsicSize(tree, box, IntrinsicSize::MAX_CONTENT, containingBlock);
+        auto intrinsicSize = computeIntrinsicSize(tree, box, IntrinsicSize::MAX_CONTENT, containingBlock, capmin);
         return isWidth ? Opt<Au>{intrinsicSize.x} : Opt<Au>{NONE};
     } else if (size.is<FitContent>()) {
-        auto minIntrinsicSize = computeIntrinsicSize(tree, box, IntrinsicSize::MIN_CONTENT, containingBlock);
-        auto maxIntrinsicSize = computeIntrinsicSize(tree, box, IntrinsicSize::MAX_CONTENT, containingBlock);
-        auto stretchIntrinsicSize = computeIntrinsicSize(tree, box, IntrinsicSize::STRETCH_TO_FIT, containingBlock);
+        auto minIntrinsicSize = computeIntrinsicSize(tree, box, IntrinsicSize::MIN_CONTENT, containingBlock, capmin);
+        auto maxIntrinsicSize = computeIntrinsicSize(tree, box, IntrinsicSize::MAX_CONTENT, containingBlock, capmin);
+        auto stretchIntrinsicSize = computeIntrinsicSize(tree, box, IntrinsicSize::STRETCH_TO_FIT, containingBlock, capmin);
 
         if (isWidth)
             return clamp(stretchIntrinsicSize.x, minIntrinsicSize.x, maxIntrinsicSize.x);
@@ -217,12 +218,12 @@ void fillKnownSizeWithSpecifiedSizeIfEmpty(Tree& tree, Box& box, Input& input) {
     auto sizing = box.style->sizing;
 
     if (input.knownSize.width == NONE) {
-        auto specifiedWidth = computeSpecifiedSize(tree, box, sizing->width, input.containingBlock, true);
+        auto specifiedWidth = computeSpecifiedSize(tree, box, sizing->width, input.containingBlock, true, input.capmin);
         input.knownSize.width = specifiedWidth;
     }
 
     if (input.knownSize.height == NONE) {
-        auto specifiedHeight = computeSpecifiedSize(tree, box, sizing->height, input.containingBlock, false);
+        auto specifiedHeight = computeSpecifiedSize(tree, box, sizing->height, input.containingBlock, false, input.capmin);
         input.knownSize.height = specifiedHeight;
     }
 }

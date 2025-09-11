@@ -16,9 +16,9 @@ export InsetsAu computePaddings(Tree& tree, Box& box, Vec2Au containingBlock);
 
 export Math::Radii<Au> computeRadii(Tree& tree, Box& box, Vec2Au size);
 
-export Opt<Au> computeSpecifiedSize(Tree& tree, Box& box, Size size, Vec2Au containingBlock, bool isWidth);
+export Opt<Au> computeSpecifiedSize(Tree& tree, Box& box, Size size, Vec2Au containingBlock, bool isWidth, Opt<Au> capmin = NONE);
 
-export Vec2Au computeIntrinsicSize(Tree& tree, Box& box, IntrinsicSize intrinsic, Vec2Au containingBlock);
+export Vec2Au computeIntrinsicSize(Tree& tree, Box& box, IntrinsicSize intrinsic, Vec2Au containingBlock, Opt<Au> capmin = NONE);
 
 export Output layout(Tree& tree, Box& box, Input input);
 
