@@ -432,7 +432,7 @@ struct TableFormatingContext : FormatingContext {
     // MARK: Fixed Table Layout ------------------------------------------------------------------------
     // https://www.w3.org/TR/CSS22/tables.html#fixed-table-layout
 
-    void computeFixedColWidths(Tree& tree, Box& box, Au containingBlockX) {
+    void computeFixedColWidths(Tree& tree, Au knownSizeX) {
         // NOTE: Percentages for 'width' and 'height' on the table (box)
         //       are calculated relative to the containing block of the
         //       table wrapper box, not the table wrapper box itself.
@@ -441,16 +441,7 @@ struct TableFormatingContext : FormatingContext {
         // NOTE: The table does not automatically expand to fill its containing block.
         //       (https://www.w3.org/TR/CSS22/tables.html#width-layout)
 
-        tableUsedWidth =
-            resolve(
-                tree, box,
-                box.style->sizing->width.unwrap<CalcValue<PercentOr<Length>>>(
-                    "table fixed width layout should only be used when table width is definite"
-                ),
-                containingBlockX
-            );
-
-        tableUsedWidth -= boxBorder.horizontal(); // NOTE: maybe remove this after borderbox param is clearer
+        tableUsedWidth = knownSizeX;
 
         auto [columnBorders, sumBorders] = getColumnBorders();
 
@@ -699,7 +690,7 @@ struct TableFormatingContext : FormatingContext {
     }
 
     // https://www.w3.org/TR/CSS22/tables.html#auto-table-layout
-    void computeAutoColWidths(Tree& tree, Box& box, Au capmin, Au containingBlockX) {
+    void computeAutoColWidths(Tree& tree, Opt<Au> knownSizeX, Au capmin, Au containingBlockX) {
         // FIXME: This is a rough approximation of the algorithm.
         //        We need to distinguish between percentage-based and fixed lengths:
         //         - Percentage-based sizes are fixed and cannot have extra space distributed to them.
@@ -710,11 +701,10 @@ struct TableFormatingContext : FormatingContext {
         //        https://www.w3.org/TR/css-tables-3/#intrinsic-percentage-width-of-a-column-based-on-cells-of-span-up-to-1
         //        We will need a way to retrieve the percentage value, which is also not yet implemented.
 
-        if (auto boxWidthCalc = box.style->sizing->width.is<CalcValue<PercentOr<Length>>>()) {
+        if (knownSizeX) {
             auto [minWithoutPerc, maxWithoutPerc] = computeMinMaxAutoWidths(tree, grid.size.x, 0_au);
 
-            Au tableComputedWidth = resolve(tree, box, *boxWidthCalc, containingBlockX);
-            tableUsedWidth = max(capmin, tableComputedWidth);
+            tableUsedWidth = max(capmin, *knownSizeX);
 
             auto sumMinWithoutPerc = iter(minWithoutPerc).sum();
             if (sumMinWithoutPerc > tableUsedWidth) {
@@ -723,7 +713,7 @@ struct TableFormatingContext : FormatingContext {
                 return;
             }
 
-            auto [minWithPerc, maxWithPerc] = computeMinMaxAutoWidths(tree, grid.size.x, tableComputedWidth);
+            auto [minWithPerc, maxWithPerc] = computeMinMaxAutoWidths(tree, grid.size.x, *knownSizeX);
 
             auto sumMaxWithoutPerc = iter(maxWithoutPerc).sum();
             Vec<Au>& distWOPToUse = sumMaxWithoutPerc < tableUsedWidth ? maxWithoutPerc : minWithoutPerc;
@@ -875,10 +865,12 @@ struct TableFormatingContext : FormatingContext {
     struct CacheParametersFromInput {
         Au containingBlockX;
         Au capmin;
+        Opt<Au> knownSizeX;
 
         CacheParametersFromInput(Input const& i)
             : containingBlockX(i.containingBlock.x),
-              capmin(i.capmin.unwrap()) {}
+              capmin(i.capmin.unwrap()),
+              knownSizeX(i.knownSize.x) {}
 
         bool operator==(CacheParametersFromInput const& c) const = default;
     };
@@ -908,14 +900,12 @@ struct TableFormatingContext : FormatingContext {
         //      (see https://www.w3.org/TR/CSS22/visudet.html#blockwidth).
         //
         //      However, Chrome does not implement this exception, and we are not implementing it either.
-        bool shouldRunAutoAlgorithm =
-            box.style->table->tableLayout == TableLayout::AUTO or
-            not box.style->sizing->width.is<CalcValue<PercentOr<Length>>>();
+        bool shouldRunAutoAlgorithm = box.style->table->tableLayout == TableLayout::AUTO or not input.knownSizeX;
 
         if (shouldRunAutoAlgorithm)
-            computeAutoColWidths(tree, box, input.capmin, input.containingBlockX);
+            computeAutoColWidths(tree, input.knownSizeX, input.capmin, input.containingBlockX);
         else
-            computeFixedColWidths(tree, box, input.containingBlockX);
+            computeFixedColWidths(tree, *input.knownSizeX);
 
         computeRowHeights(tree);
 
