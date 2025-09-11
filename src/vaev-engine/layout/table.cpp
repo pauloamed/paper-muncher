@@ -674,12 +674,12 @@ struct TableFormatingContext : FormatingContext {
         }
     }
 
-    Pair<Vec<Au>> computeMinMaxAutoWidths(Tree& tree, usize size, Au tableWidth) {
+    Pair<Vec<Au>> computeMinMaxAutoWidths(Tree& tree, usize numColumns, Au tableWidth) {
         Vec<Au> minColWidth{};
-        minColWidth.resize(size);
+        minColWidth.resize(numColumns);
 
         Vec<Au> maxColWidth{};
-        maxColWidth.resize(size);
+        maxColWidth.resize(numColumns);
 
         computeAutoWidthOfCellsSpan1(tree, minColWidth, maxColWidth, tableWidth);
         computeAutoWidthOfCols(tree, minColWidth, maxColWidth, tableWidth);
@@ -702,7 +702,7 @@ struct TableFormatingContext : FormatingContext {
         //        We will need a way to retrieve the percentage value, which is also not yet implemented.
 
         if (knownSizeX) {
-            auto [minWithoutPerc, maxWithoutPerc] = computeMinMaxAutoWidths(tree, grid.size.x, 0_au);
+            auto const& [minWithoutPerc, maxWithoutPerc] = intrinsicWidths;
 
             tableUsedWidth = max(capmin, *knownSizeX);
 
@@ -716,8 +716,8 @@ struct TableFormatingContext : FormatingContext {
             auto [minWithPerc, maxWithPerc] = computeMinMaxAutoWidths(tree, grid.size.x, *knownSizeX);
 
             auto sumMaxWithoutPerc = iter(maxWithoutPerc).sum();
-            Vec<Au>& distWOPToUse = sumMaxWithoutPerc < tableUsedWidth ? maxWithoutPerc : minWithoutPerc;
-            Vec<Au>& distWPToUse = sumMaxWithoutPerc < tableUsedWidth ? maxWithPerc : minWithPerc;
+            auto distWOPToUse = sumMaxWithoutPerc < tableUsedWidth ? maxWithoutPerc : minWithoutPerc;
+            auto distWPToUse = sumMaxWithoutPerc < tableUsedWidth ? maxWithPerc : minWithPerc;
 
             auto sumWithPerc = iter(distWPToUse).sum();
             auto sumWithoutPerc = iter(distWOPToUse).sum();
@@ -746,7 +746,7 @@ struct TableFormatingContext : FormatingContext {
                 colWidth = distWPToUse;
             }
         } else {
-            auto [minColWidth, maxColWidth] = computeMinMaxAutoWidths(tree, grid.size.x, 0_au);
+            auto const& [minColWidth, maxColWidth] = intrinsicWidths;
             auto sumMaxColWidths = iter(maxColWidth).sum();
             auto sumMinColWidths = iter(minColWidth).sum();
 
@@ -861,6 +861,7 @@ struct TableFormatingContext : FormatingContext {
     PrefixSum<Au> colWidthPref, rowHeightPref;
     Math::Vec2u dataRowsInterval;
     Vec<Au> startPositionOfRow;
+    Pair<Vec<Au>> intrinsicWidths;
 
     struct CacheParametersFromInput {
         Au containingBlockX;
@@ -888,27 +889,15 @@ struct TableFormatingContext : FormatingContext {
         rowGroupIdxs = AxisAndGroupsIdxs::build(rows, rowGroups, grid.size.y);
         colGroupIdxs = AxisAndGroupsIdxs::build(cols, colGroups, grid.size.x);
 
+        intrinsicWidths = computeMinMaxAutoWidths(tree, grid.size.x, 0_au);
+
         startPositionOfRow.clear();
         startPositionOfRow.resize(grid.size.y, 0_au);
 
         dataRowsInterval = {numOfHeaderRows, grid.size.y - numOfFooterRows - 1};
     }
 
-    void computeWidthAndHeight(Tree& tree, Box& box, CacheParametersFromInput& input) {
-        // NOTE: When "table-layout: fixed" is set but "width: auto", the specs suggest
-        //       that the UA can use the fixed layout after computing the width
-        //      (see https://www.w3.org/TR/CSS22/visudet.html#blockwidth).
-        //
-        //      However, Chrome does not implement this exception, and we are not implementing it either.
-        bool shouldRunAutoAlgorithm = box.style->table->tableLayout == TableLayout::AUTO or not input.knownSizeX;
-
-        if (shouldRunAutoAlgorithm)
-            computeAutoColWidths(tree, input.knownSizeX, input.capmin, input.containingBlockX);
-        else
-            computeFixedColWidths(tree, *input.knownSizeX);
-
-        computeRowHeights(tree);
-
+    void computeSizingRelatedStructures() {
         colWidthPref = PrefixSum<Au>{colWidth};
         rowHeightPref = PrefixSum<Au>{rowHeight};
 
@@ -931,6 +920,53 @@ struct TableFormatingContext : FormatingContext {
                     spacing.y * Au{numOfHeaderRows + 1},
             };
         }
+    }
+
+    void computeIntrinsicWidth(Input input) {
+        colWidth = input.intrinsic == IntrinsicSize::MIN_CONTENT ? intrinsicWidths.v0 : intrinsicWidths.v1;
+
+        auto intrinsicTableWidth = iter(colWidth).sum();
+
+        if (intrinsicTableWidth >= *input.capmin) {
+            tableUsedWidth = intrinsicTableWidth;
+            return;
+        }
+
+        tableUsedWidth = *input.capmin;
+
+        // NOSPEC
+        auto toDistribute = *input.capmin - intrinsicTableWidth;
+        for (auto& w : colWidth)
+            w += toDistribute / Au{colWidth.len()};
+    }
+
+    void computeWidthAndHeight(Tree& tree, Box& box, Input input) {
+        if (input.intrinsic == IntrinsicSize::MIN_CONTENT or input.intrinsic == IntrinsicSize::MAX_CONTENT) {
+            computeIntrinsicWidth(input);
+            computeRowHeights(tree);
+            computeSizingRelatedStructures();
+            return;
+        }
+
+        CacheParametersFromInput inputCacheParameters{input};
+        if (lastInput == inputCacheParameters)
+            return;
+        lastInput = inputCacheParameters;
+
+        // NOTE: When "table-layout: fixed" is set but "width: auto", the specs suggest
+        //       that the UA can use the fixed layout after computing the width
+        //      (see https://www.w3.org/TR/CSS22/visudet.html#blockwidth).
+        //
+        //      However, Chrome does not implement this exception, and we are not implementing it either.
+        bool shouldRunAutoAlgorithm = box.style->table->tableLayout == TableLayout::AUTO or not input.knownSize.x;
+
+        if (shouldRunAutoAlgorithm)
+            computeAutoColWidths(tree, input.knownSize.x, *input.capmin, input.containingBlock.x);
+        else
+            computeFixedColWidths(tree, *input.knownSize.x);
+
+        computeRowHeights(tree);
+        computeSizingRelatedStructures();
     }
 
     Tuple<Output, Au> layoutCell(Tree& tree, Input& input, TableCell& cell, MutCursor<Box> cellBox, usize startFrag, usize i, usize j, Au currPositionX, usize breakpointIndexOffset) {
@@ -1231,11 +1267,7 @@ struct TableFormatingContext : FormatingContext {
         //       - borders collapse
         // TODO: in every row, at least one cell must be an anchor, or else this row is 'skipable'
 
-        CacheParametersFromInput inputCacheParameters{input};
-        if (lastInput != inputCacheParameters) {
-            lastInput = inputCacheParameters;
-            computeWidthAndHeight(tree, box, lastInput.unwrap());
-        }
+        computeWidthAndHeight(tree, box, input);
 
         // if shouldRepeatHeaderAndFooter, header and footer are never alone in the fragmentainer and we wont set
         // breakpoints on them;
