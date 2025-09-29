@@ -222,6 +222,60 @@ static bool _matchLink(Gc::Ref<Dom::Element> el) {
     return el->qualifiedName == Html::A_TAG and el->hasAttribute(Html::HREF_ATTR);
 }
 
+struct IndexCaching {
+    using ParentSelector = Tuple<Gc::Ptr<Dom::Node>, Cursor<Selector>>;
+
+    template <bool reversed>
+    struct ElementIndexMap {
+        Gc::Ptr<Dom::Node> _last;
+        Cursor<Selector> _filter;
+        Map<Gc::Ptr<Dom::Element>, usize> _elToIndex{};
+
+        void _populateUntilTarget(Gc::Ptr<Dom::Element> target) {
+            while (_last) {
+                if (auto el = _last->is<Dom::Element>()) {
+                    if (_filter != nullptr and _matchSelector(*_filter, *el))
+                        _elToIndex.put(*el, _elToIndex.len());
+
+                    if (el == target)
+                        break;
+                }
+
+                if constexpr (reversed) {
+                    _last = _last->previousSibling();
+                } else {
+                    _last = _last->nextSibling();
+                }
+            }
+        }
+
+        usize get(Gc::Ptr<Dom::Element> el) {
+            // it is guaranteed that el satisfies filter
+            if (auto maybeIndex = _elToIndex.tryGet(el)) {
+                return *maybeIndex;
+            }
+            _populateUntilTarget(el);
+            return _elToIndex.getOrDefault(el);
+        }
+    };
+
+    Map<ParentSelector, ElementIndexMap<false>> cache;
+    Map<ParentSelector, ElementIndexMap<true>> reversedCache;
+
+    usize getIndex(Gc::Ptr<Dom::Element> el, Cursor<Selector> ofS, bool reversed) {
+        auto parent = el->parentNode();
+        auto key = ParentSelector{parent, ofS};
+
+        if (reversed) {
+            auto& map = reversedCache.getOrDefault(key, ElementIndexMap<true>{parent->lastChild(), ofS});
+            return map.get(el);
+        } else {
+            auto& map = cache.getOrDefault(key, ElementIndexMap<false>{parent->firstChild(), ofS});
+            return map.get(el);
+        }
+    }
+};
+
 // 14.3.1. :nth-child() pseudo-class
 // 14.3.2. :nth-last-child() pseudo-class
 // 14.3.3. :first-child pseudo-class
@@ -230,23 +284,15 @@ static bool _matchLink(Gc::Ref<Dom::Element> el) {
 // https://www.w3.org/TR/selectors-4/#the-nth-last-child-pseudo
 // https://www.w3.org/TR/selectors-4/#the-first-child-pseudo
 // https://www.w3.org/TR/selectors-4/#the-last-child-pseudo
-static bool _matchNthChild(Gc::Ref<Dom::Element> e, Pseudo::AnBofS const& anbOfS, bool isLast) {
-    auto [anb, ofS] = anbOfS;
+static bool _matchNthChild(Gc::Ref<Dom::Element> e, Pseudo::AnBofS const& anbOfS, bool isLast, IndexCaching& indexCaching) {
+    const auto &[anb, ofS] = anbOfS;
     if (ofS) {
-        if (not matchSelector(*(ofS.unwrap()), *e))
+        if (not _matchSelector(**ofS, e))
             return false;
-
-        auto filterFunc = [&](Gc::Ptr<Dom::Node> node) {
-            auto el = node->is<Dom::Element>();
-            return el ? matchSelector(*(ofS.unwrap()), *el) != NONE : false;
-        };
-        auto index = isLast ? e->reverseIndex(filterFunc) : e->index(filterFunc);
+        auto index = indexCaching.getIndex(e, **ofS, isLast);
         return anb.match(index + 1);
     } else {
-        auto filterFunc = [&](Gc::Ptr<Dom::Node> node) {
-            return node->is<Dom::Element>() != NONE;
-        };
-        auto index = isLast ? e->reverseIndex(filterFunc) : e->index(filterFunc);
+        auto index = indexCaching.getIndex(e, TypeSelector::universal(), isLast);
         return anb.match(index + 1);
     }
 }
@@ -259,20 +305,14 @@ static bool _matchNthChild(Gc::Ref<Dom::Element> e, Pseudo::AnBofS const& anbOfS
 // https://www.w3.org/TR/selectors-4/#the-nth-last-of-type-pseudo
 // https://www.w3.org/TR/selectors-4/#the-first-of-type-pseudo
 // https://www.w3.org/TR/selectors-4/#the-last-of-type-pseudo
-static bool _matchNthOfType(Gc::Ref<Dom::Element> e, AnB const& anb, bool isLast) {
-    Gc::Ptr<Dom::Node> curr = e;
-    auto name = e->qualifiedName;
-
-    auto filterFunc = [&](Gc::Ptr<Dom::Node> node) {
-        auto el = node->is<Dom::Element>();
-        return el ? el->qualifiedName == name : false;
-    };
-
-    auto index = isLast ? e->reverseIndex(filterFunc) : e->index(filterFunc);
+static bool _matchNthOfType(Gc::Ref<Dom::Element> e, AnB const& anb, bool isLast, IndexCaching& indexCaching) {
+    auto index = indexCaching.getIndex(e, TypeSelector{e->qualifiedName}, isLast);
     return anb.match(index + 1);
 }
 
 static bool _match(Pseudo const& s, Gc::Ref<Dom::Element> el) {
+    static IndexCaching indexCaching;
+
     switch (s.type) {
     case Pseudo::LINK:
         return _matchLink(el);
@@ -281,28 +321,28 @@ static bool _match(Pseudo const& s, Gc::Ref<Dom::Element> el) {
         return el->qualifiedName == Html::HTML_TAG;
 
     case Pseudo::FIRST_OF_TYPE:
-        return _matchNthOfType(el, AnB{0, 1}, false);
+        return _matchNthOfType(el, AnB{0, 1}, false, indexCaching);
 
     case Pseudo::LAST_OF_TYPE:
-        return _matchNthOfType(el, AnB{0, 1}, true);
+        return _matchNthOfType(el, AnB{0, 1}, true, indexCaching);
 
     case Pseudo::FIRST_CHILD:
-        return _matchNthChild(el, Pseudo::AnBofS{AnB{0, 1}, NONE}, false);
+        return _matchNthChild(el, Pseudo::AnBofS{AnB{0, 1}, NONE}, false, indexCaching);
 
     case Pseudo::LAST_CHILD:
-        return _matchNthChild(el, Pseudo::AnBofS{AnB{0, 1}, NONE}, true);
+        return _matchNthChild(el, Pseudo::AnBofS{AnB{0, 1}, NONE}, true, indexCaching);
 
     case Pseudo::NTH_CHILD:
-        return _matchNthChild(el, s.extra.unwrap<Pseudo::AnBofS>("unexpected missing AnB"), false);
+        return _matchNthChild(el, s.extra.unwrap<Pseudo::AnBofS>("unexpected missing AnB"), false, indexCaching);
 
     case Pseudo::NTH_LAST_CHILD:
-        return _matchNthChild(el, s.extra.unwrap<Pseudo::AnBofS>("unexpected missing AnB"), true);
+        return _matchNthChild(el, s.extra.unwrap<Pseudo::AnBofS>("unexpected missing AnB"), true, indexCaching);
 
     case Pseudo::NTH_OF_TYPE:
-        return _matchNthOfType(el, s.extra.unwrap<Pseudo::AnBofS>("unexpected missing AnB").v0, false);
+        return _matchNthOfType(el, s.extra.unwrap<Pseudo::AnBofS>("unexpected missing AnB").v0, false, indexCaching);
 
     case Pseudo::NTH_LAST_OF_TYPE:
-        return _matchNthOfType(el, s.extra.unwrap<Pseudo::AnBofS>("unexpected missing AnB").v0, true);
+        return _matchNthOfType(el, s.extra.unwrap<Pseudo::AnBofS>("unexpected missing AnB").v0, true, indexCaching);
 
     default:
         logDebugIf(DEBUG_MATCHING, "unimplemented pseudo class: {}", s);
