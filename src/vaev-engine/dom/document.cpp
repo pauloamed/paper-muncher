@@ -58,6 +58,10 @@ export struct Document : Node {
                 return el;
         return nullptr;
     }
+
+    u64 hash() const override {
+        return 0;
+    }
 };
 
 } // namespace Vaev::Dom

@@ -25,6 +25,10 @@ export struct Attr : Node {
     void _repr(Io::Emit& e) const override {
         e(" qualifiedName={} value={#}", qualifiedName, value);
     }
+
+    u64 hash() const override {
+        return Karm::hash(qualifiedName) ^ Karm::hash(value);
+    }
 };
 
 } // namespace Vaev::Dom

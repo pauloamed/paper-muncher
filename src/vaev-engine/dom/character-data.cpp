@@ -32,6 +32,10 @@ export struct CharacterData : Node {
     void _repr(Io::Emit& e) const override {
         e(" data={#}", data());
     }
+
+    u64 hash() const override {
+        return Karm::hash(_data.str());
+    }
 };
 
 } // namespace Vaev::Dom

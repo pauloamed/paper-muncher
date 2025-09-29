@@ -55,6 +55,10 @@ export struct Symbol {
     void repr(Io::Emit& e) const {
         e("(Symbol {#})", _desc);
     }
+
+    u64 hash() const {
+        return Karm::hash(_desc);
+    }
 };
 
 // MARK: Numeric Types ---------------------------------------------------------

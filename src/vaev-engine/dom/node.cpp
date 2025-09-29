@@ -60,6 +60,8 @@ export struct Node : Tree<Node> {
     auto operator<=>(Node const& other) const {
         return this <=> &other;
     }
+
+    virtual u64 hash() const = 0;
 };
 
 } // namespace Vaev::Dom

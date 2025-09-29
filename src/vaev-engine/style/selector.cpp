@@ -90,6 +90,8 @@ export struct QualifiedNameSelector {
     }
 
     bool operator==(QualifiedNameSelector const&) const = default;
+
+    u64 hash() const;
 };
 
 struct EmptySelector {
@@ -98,12 +100,14 @@ struct EmptySelector {
     }
 
     bool operator==(EmptySelector const&) const = default;
+
+    u64 hash() const;
 };
 
 export constexpr EmptySelector EMPTY = {};
 
 export struct Infix {
-    enum struct Type {
+    enum struct Type : u8 {
         DESCENDANT, // ' '
         CHILD,      // >
         ADJACENT,   // +
@@ -122,11 +126,13 @@ export struct Infix {
     }
 
     bool operator==(Infix const&) const;
+
+    u64 hash() const;
 };
 
 export struct Nfix {
     // NOTE: is(), not() and where() are coded as Nfixes instead of Pseudo
-    enum struct Type {
+    enum struct Type : u8 {
         AND,   // ''
         OR,    // :is(), ', '
         NOT,   // :not()
@@ -144,6 +150,8 @@ export struct Nfix {
     }
 
     bool operator==(Nfix const&) const;
+
+    u64 hash() const;
 };
 
 // https://www.w3.org/TR/selectors-3/#typenmsp
@@ -168,6 +176,8 @@ export struct TypeSelector {
     }
 
     bool operator==(TypeSelector const&) const = default;
+
+    u64 hash() const;
 };
 
 export struct IdSelector {
@@ -178,6 +188,8 @@ export struct IdSelector {
     }
 
     bool operator==(IdSelector const&) const = default;
+
+    u64 hash() const;
 };
 
 export struct ClassSelector {
@@ -188,6 +200,8 @@ export struct ClassSelector {
     }
 
     bool operator==(ClassSelector const&) const = default;
+
+    u64 hash() const;
 };
 
 export struct AnB {
@@ -382,15 +396,17 @@ export struct AnB {
         Io::SScan s{input};
         return parse(s);
     };
+
+    u64 hash() const;
 };
 
-export enum struct Dir {
+export enum struct Dir : u8 {
     LTR,
     RTL,
 };
 
 export struct Pseudo {
-    enum struct Type {
+    enum struct Type : u8 {
 #define PSEUDO(ID, ...) ID,
 #include "defs/pseudo.inc"
 #undef PSEUDO
@@ -432,17 +448,19 @@ export struct Pseudo {
     }
 
     bool operator==(Pseudo const&) const;
+
+    u64 hash() const;
 };
 
 export struct AttributeSelector {
-    enum Case {
+    enum Case : u8 {
         SENSITIVE,
         INSENSITIVE,
 
         _LEN0,
     };
 
-    enum Match {
+    enum Match : u8 {
         PRESENT, //< [attr]
 
         EXACT,      //< [attr="value"]
@@ -466,6 +484,8 @@ export struct AttributeSelector {
     }
 
     bool operator==(AttributeSelector const&) const = default;
+
+    u64 hash() const;
 };
 
 using _Selector = Union<

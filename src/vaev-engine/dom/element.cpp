@@ -119,6 +119,10 @@ export struct Element : Node {
                 return attr->value;
         return NONE;
     }
+
+    usize hash() const override {
+        return Karm::hash(qualifiedName);
+    }
 };
 
 } // namespace Vaev::Dom

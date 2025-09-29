@@ -16,6 +16,10 @@ export struct QualifiedName {
     bool operator==(QualifiedName const& other) const = default;
 
     void repr(Io::Emit& e) const;
+
+    u64 hash() const {
+        return Karm::hash(ns) ^ Karm::hash(name);
+    }
 };
 
 } // namespace Dom

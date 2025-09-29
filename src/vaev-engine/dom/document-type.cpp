@@ -29,6 +29,10 @@ export struct DocumentType : Node {
     void _repr(Io::Emit& e) const override {
         e(" name={#} publicId={#} systemId={#}", this->name, this->publicId, this->systemId);
     }
+
+    u64 hash() const override {
+        return Karm::hash(name) ^ Karm::hash(publicId) ^ Karm::hash(systemId);
+    }
 };
 
 } // namespace Vaev::Dom
